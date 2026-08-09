@@ -13,11 +13,6 @@ def is_first_year(course_code):
 
 
 def _unallocated_entry(request, eligible_rooms, slot_times):
-    """Build the response entry for a request that could not be placed, with a
-    human-readable reason. Because occupancy only ever grows during a run, if a
-    request is left over then no eligible room that fits was free at its time —
-    so the reason is one of: unscheduled slot, no room big enough, or a clash.
-    """
     times = slot_times.get(request.slot_id)
     if not times:
         reason = "This slot has no scheduled periods, so it cannot be placed."
@@ -39,13 +34,29 @@ def _unallocated_entry(request, eligible_rooms, slot_times):
     }
 
 
+"""
+1.rooms=["la101","la201".....] non-decreasing
+2.all request->course_code,course_name,section,strength,slot
+3.occupancy=
+{
+room konse konse time k liye busy h
+"la101":(("monday",1),("tuesday",3).....),
+"la200":(),
+.....
+}
+4.slot_times = 
+{
+"TA":(("monday",1),("tuesday",2)),
+"TB":(("monday",2),("tuesday",3))....
+}
+"""
 def room_allocation(rooms, requests, occupancy, slot_times):
     capacities = [room.max_capacity for room in rooms]
 
     placed = []
     not_placed = []
     for request in requests:
-        needed_times = slot_times.get(request.slot_id)
+        needed_times = slot_times.get(request.slot_id) # ("monday",1),("tuesday",2)..... for lets say TA
         if not needed_times:
             not_placed.append(request)
             continue
@@ -57,6 +68,9 @@ def room_allocation(rooms, requests, occupancy, slot_times):
             room = rooms[i]
             busy_times = occupancy[room.room_id]
             is_free = True
+            """
+            yeh particular room usse time slot k saare din k liye free h ki nhi
+            """
             for time in needed_times:
                 if time in busy_times:
                     is_free = False
@@ -87,34 +101,36 @@ def run_allocation():
         if slot_code not in slot_times:
             slot_times[slot_code] = set()
         slot_times[slot_code].add(time)
-
+    """
+    slot_times = 
+    {
+    "TA":(("monday",1),("tuesday",2)),
+    "TB":(("monday",2),("tuesday",3))....
+    }
+    """
 
     special_courses = []
     for course in TheoryRoomLabCourse.objects.all():
         special_courses.append(course.course_code)
 
-    # Cells that have a theory slot (opposite sequence). A special practical qualifies
-    # as a theory-room lab only if it shares a cell with a theory slot; one that has no
-    # theory pair (e.g. PY) has no theory column to sit under, so it is a normal lab.
+
     theory_cells = set(
         SlotSchedule.objects.filter(slot_code__slot_type="Theory")
         .values_list("day_of_week", "period_number_id")
     )
+    """
+    theory_cells = (("monday",1),("tuesday",2)...)
+    """
 
-    # room_id is a stable tiebreak so allocation is deterministic across runs
     la_rooms   = list(Room.objects.filter(building="LA").order_by("max_capacity", "room_id"))
     laII_rooms = list(Room.objects.filter(building="LAII").order_by("max_capacity", "room_id"))
-    lab_rooms  = list(Room.objects.filter(building="LAB").order_by("max_capacity", "room_id"))
-    print(la_rooms)
+    lab_rooms = list(Room.objects.filter(building="LAB").order_by("max_capacity", "room_id"))
+    
     occupancy = {}
     for room in Room.objects.all():
         occupancy[room.room_id] = set()
 
-    # strength drives the priority (ascending) so smaller requests are placed first and
-    # claim the tightest-fitting free room, rather than being left with only oversized
-    # rooms after larger requests have already taken the small/medium ones;
-    # course_code/section are stable tiebreaks so equal-strength requests don't reorder
-    # run-to-run (which room they land in).
+
     requests = list(
         AllocationRequest.objects.select_related("slot").order_by("strength", "course_code", "section")
     )
@@ -134,25 +150,46 @@ def run_allocation():
                 other_year_theory.append(request)
         else:
             has_theory_pair = bool(slot_times.get(request.slot_id, set()) & theory_cells)
+
             if request.course_code in special_courses and has_theory_pair:
                 special_labs.append(request)
             else:
                 normal_labs.append(request)
 
     allocated = []
-    theory_unallocated = []   # left over after the lecture-hall (LA / LAII) passes
-    lab_unallocated = []      # left over after the lab pass
-
+    theory_unallocated = []   
+    lab_unallocated = []      
+    """
+    1.rooms
+    2.all request->course_code,course_name,section,strength,slot
+    3.occupancy=
+    {
+    room konse konse time k liye busy h
+    "la101":(("monday",1),("tuesday",3).....),
+    "la200":(),
+    .....
+    }
+    4.slot_times = 
+    {
+    "TA":(("monday",1),("tuesday",2)),
+    "TB":(("monday",2),("tuesday",3))....
+    }
+    """
+    #first year students are placed in laII
     placed, left = room_allocation(laII_rooms, first_year_theory, occupancy, slot_times)
     allocated += placed
-    theory_unallocated += left
+    theory_unallocated += left #generally this will be empty
 
+
+    #other year students are placed in la
     placed, left = room_allocation(la_rooms, other_year_theory, occupancy, slot_times)
     allocated += placed
+    #left over other theory to laII
     placed, left = room_allocation(laII_rooms, left, occupancy, slot_times)
     allocated += placed
     theory_unallocated += left
 
+    #time for special labs...seperated for first year and other year
     first_year_special = []
     other_year_special = []
     for request in special_labs:
@@ -161,22 +198,19 @@ def run_allocation():
         else:
             other_year_special.append(request)
 
+    #here slot time mei for special labs
+    # "pa":(("monday",1),("monday",2),("monday",3)) 
+    
 
-    # Special "theory-room" labs must land in a lecture hall that is free at the
-    # practical's own (day, period) cells -- the same freeness check as any other
-    # class, just targeting lecture halls. Give priority to LA, overflow to LA II
-    # when no LA room is left, and only then fall back to a lab room. (Checking the
-    # full weekly theory span here would wrongly reject halls that are free at the
-    # practical's cells but busy at other cells of those theory slots.)
     placed, left = room_allocation(la_rooms, other_year_special, occupancy, slot_times)
     allocated += placed
+
+    placed, fallback_first = room_allocation(laII_rooms, first_year_special, occupancy, slot_times)
+    allocated += placed
+
     placed, fallback_other = room_allocation(laII_rooms, left, occupancy, slot_times)
     allocated += placed
 
-    placed, left = room_allocation(laII_rooms, first_year_special, occupancy, slot_times)
-    allocated += placed
-    placed, fallback_first = room_allocation(la_rooms, left, occupancy, slot_times)
-    allocated += placed
 
     lab_requests = normal_labs + fallback_first + fallback_other
     lab_requests.sort(key=lambda request: request.strength)
@@ -187,9 +221,7 @@ def run_allocation():
 
     Allocation.objects.bulk_create(allocated)
 
-    # Explain each leftover against the rooms it was actually eligible for:
-    # first-year theory could only use LAII; other-year theory could use LA + LAII
-    # (overflow); labs (incl. special-lab fallbacks) could only use the lab rooms.
+
     unallocated_info = []
     for request in theory_unallocated:
         eligible = laII_rooms if is_first_year(request.course_code) else la_rooms + laII_rooms

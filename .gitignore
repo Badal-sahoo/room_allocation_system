@@ -54,3 +54,4 @@ pnpm-debug.log*
 # Local study guide
 index.html
 docs
+.claude
