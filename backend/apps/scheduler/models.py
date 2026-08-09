@@ -38,7 +38,7 @@ class SlotSchedule(models.Model):
         TP = 'TP', 'Theory then Practical'
         PT = 'PT', 'Practical then Theory'
 
-    slot_code = models.ForeignKey(Slot, on_delete=models.CASCADE)
+    slot_code = models.ForeignKey(Slot, on_delete=models.CASCADE, related_name="schedules")
     day_of_week = models.CharField(max_length=10, choices=DayOfWeek.choices)
     period_number = models.ForeignKey(Period, on_delete=models.CASCADE)
     tp_pt = models.CharField(max_length=2, choices=Sequence.choices, null=True, blank=True)

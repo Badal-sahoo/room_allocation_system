@@ -4,9 +4,9 @@ from rest_framework import status
 from .serializers import ExcelUploadSerializer
 from .services import import_excel,run_allocation
 from django.http import HttpResponse
-from .services import generate_timetable_excel,generate_timetable_excel2,generate_timetable_excel3
+#from .services import generate_timetable_excel,generate_timetable_excel2,generate_timetable_excel3
 from apps.scheduler.models import SlotSchedule, Period, Slot
-
+from .services.download import generate_timetable_excel,generate_timetable_excel2,generate_timetable_excel3
 
 class TpPtTableView(APIView):
     def get(self, request):
@@ -65,11 +65,13 @@ class RunAllocationView(APIView):
         result = run_allocation()
         return Response(result)
     
-class DownloadTimetableView(APIView):
+class BaseDownloadTimetableView(APIView):
+    generator = None
+    filename = "timetable.xlsx"
 
     def get(self, request):
 
-        excel_file = generate_timetable_excel()
+        excel_file = self.generator()
 
         response = HttpResponse(
             excel_file.read(),
@@ -78,55 +80,29 @@ class DownloadTimetableView(APIView):
             )
         )
 
-        response[
-            "Content-Disposition"
-        ] = (
-            'attachment; filename="timetable.xlsx"'
-        )
-
-        return response
-    
-class DownloadTimetableView2(APIView):
-
-    def get(self, request):
-
-        excel_file = generate_timetable_excel2()
-
-        response = HttpResponse(
-            excel_file.read(),
-            content_type=(
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            )
-        )
-
-        response[
-            "Content-Disposition"
-        ] = (
-            'attachment; filename="timetable.xlsx"'
+        response["Content-Disposition"] = (
+            f'attachment; filename="{self.filename}"'
         )
 
         return response
 
 
-class DownloadTimetableView3(APIView):
-    """Combined rooms x slots workbook (LA / LA II / Lab tables)."""
-
-    def get(self, request):
-        excel_file = generate_timetable_excel3()
-        response = HttpResponse(
-            excel_file.read(),
-            content_type=(
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            ),
-        )
-        response["Content-Disposition"] = 'attachment; filename="rooms_by_slot.xlsx"'
-        return response
+class DownloadTimetableView(BaseDownloadTimetableView):
+    generator = staticmethod(generate_timetable_excel)
+    filename = "timetable.xlsx"
 
 
-# ============================================================
+class DownloadTimetableView2(BaseDownloadTimetableView):
+    generator = staticmethod(generate_timetable_excel2)
+    filename = "general_timetable.xlsx"
+
+
+class DownloadTimetableView3(BaseDownloadTimetableView):
+    generator = staticmethod(generate_timetable_excel3)
+    filename = "rooms_by_slot.xlsx"
+
+
 #  TP/PT timetable editing (persists to SlotSchedule / Period)
-# ============================================================
-
 class ScheduleCellView(APIView):
 
     def post(self, request):
@@ -177,8 +153,6 @@ class ScheduleCellView(APIView):
 
 
 class PeriodView(APIView):
-
-
     def post(self, request):
         start = request.data.get("start")
         end = request.data.get("end")

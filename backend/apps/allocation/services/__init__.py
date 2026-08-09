@@ -14,11 +14,6 @@ from .allocation import (
     run_allocation,
 )
 from .download import (
-    theory_room_lab_slots,
-    theory_room_lab_slot_map,
-    room_slot_course_index,
-    room_day_slot_course_index,
-    fetch_timetable_data,
     generate_timetable_excel,
     generate_timetable_excel2,
     generate_timetable_excel3,
@@ -31,11 +26,6 @@ __all__ = [
     "is_first_year",
     "room_allocation",
     "run_allocation",
-    "theory_room_lab_slots",
-    "theory_room_lab_slot_map",
-    "room_slot_course_index",
-    "room_day_slot_course_index",
-    "fetch_timetable_data",
     "generate_timetable_excel",
     "generate_timetable_excel2",
     "generate_timetable_excel3",
